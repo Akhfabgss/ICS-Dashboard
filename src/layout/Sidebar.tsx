@@ -12,8 +12,10 @@ import {
   Wallet,
   Boxes,
   Layers,
-  Users2,
   PlayingCardsFan,
+  Package,
+  Users2,
+  Award,
 } from "lucide-react";
 
 export type NavItem = {
@@ -36,6 +38,16 @@ export const navItems: NavItem[] = [
     path: "/admin/submissions",
   },
   {
+    name: "Sets",
+    icon: <Layers className="w-5 h-5" />,
+    path: "/admin/sets",
+  },
+  {
+    name: "Card Registry",
+    icon: <PlayingCardsFan className="w-5 h-5" />,
+    path: "/admin/card-registry",
+  },
+  {
     name: "Finance",
     icon: <Wallet className="w-5 h-5" />,
     path: "/admin/finance",
@@ -48,7 +60,7 @@ export const navItems: NavItem[] = [
   },
   {
     name: "Katalog & Layanan",
-    icon: <Layers className="w-5 h-5" />,
+    icon: <Package className="w-5 h-5" />,
     path: "/admin/products",
     allowedRoles: ["OWNER", "ADMIN", "Owner"],
   },
@@ -60,7 +72,7 @@ export const navItems: NavItem[] = [
   },
   {
     name: "Collectors",
-    icon: <PlayingCardsFan className="w-5 h-5" />,
+    icon: <Award className="w-5 h-5" />,
     path: "/admin/collectors",
     allowedRoles: ["OWNER", "ADMIN", "Owner"],
   },

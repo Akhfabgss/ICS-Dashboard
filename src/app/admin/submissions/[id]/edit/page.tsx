@@ -1,5 +1,3 @@
-
-
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
@@ -15,10 +13,12 @@ import {
     getCategorySubTypes,
     getFirstSubType,
 } from "@/types/product";
+import { RegistrySetRecord } from "@/types/registrySet";
 import { syncSubmissionToCashFlow } from "@/lib/financeSync";
 import CollectorSelectDropdown, {
     CollectorOption,
 } from "@/components/submissions/CollectorSelectDropdown";
+import SetSelectDropdown from "@/components/submissions/SetSelectDropdown";
 import {
     ArrowLeft,
     Save,
@@ -63,6 +63,7 @@ export default function EditSubmissionPage() {
     const [saving, setSaving] = useState(false);
     const [staffList, setStaffList] = useState<UserProfile[]>([]);
     const [collectorsList, setCollectorsList] = useState<CollectorOption[]>([]);
+    const [setsList, setSetsList] = useState<RegistrySetRecord[]>([]);
 
     // Master Produk & Kategori dari Database Supabase
     const [categories, setCategories] = useState<ServiceCategory[]>([]);
@@ -91,7 +92,6 @@ export default function EditSubmissionPage() {
     const [dpAmount, setDpAmount] = useState<number>(0);
     const [manualRepaymentInput, setManualRepaymentInput] = useState<number | "">("");
 
-    // Ambil object kategori aktif dan daftar sub_types langsung dari product_categories
     const activeCategoryObj = useMemo(() => {
         return findMatchingCategory(categories, selectedCategory);
     }, [categories, selectedCategory]);
@@ -109,17 +109,30 @@ export default function EditSubmissionPage() {
             try {
                 setLoading(true);
 
-                const [catRes, prodRes, staffRes, colRes, subRes, cardsRes] = await Promise.all([
-                    supabase.from("product_categories").select("*").eq("status", "Active").order("name", { ascending: true }),
-                    supabase.from("products").select("*").eq("is_active", true),
-                    supabase.from("profiles").select("*").in("role", ["SENIOR_GRADER", "OPERATOR", "ADMIN", "OWNER"]),
-                    supabase
-                        .from("collectors")
-                        .select("id, username, display_name, avatar_bg")
-                        .order("display_name", { ascending: true }),
-                    supabase.from("submissions").select("*").eq("id", subId).single(),
-                    supabase.from("card_registry").select("*").eq("submission_id", subId),
-                ]);
+                const [catRes, prodRes, staffRes, colRes, setsRes, subRes, cardsRes] =
+                    await Promise.all([
+                        supabase
+                            .from("product_categories")
+                            .select("*")
+                            .eq("status", "Active")
+                            .order("name", { ascending: true }),
+                        supabase.from("products").select("*").eq("is_active", true),
+                        supabase
+                            .from("profiles")
+                            .select("*")
+                            .in("role", ["SENIOR_GRADER", "OPERATOR", "ADMIN", "OWNER"]),
+                        supabase
+                            .from("collectors")
+                            .select("id, username, display_name, avatar_bg")
+                            .order("display_name", { ascending: true }),
+                        supabase
+                            .from("registry_sets")
+                            .select("*")
+                            .eq("status", "Active")
+                            .order("name", { ascending: true }),
+                        supabase.from("submissions").select("*").eq("id", subId).single(),
+                        supabase.from("card_registry").select("*").eq("submission_id", subId),
+                    ]);
 
                 const allProds = (prodRes.data as MasterProduct[]) || [];
                 const cats = (catRes.data as ServiceCategory[]) || [];
@@ -127,6 +140,7 @@ export default function EditSubmissionPage() {
                 if (prodRes.data) setAllProducts(allProds);
                 if (staffRes.data) setStaffList(staffRes.data as UserProfile[]);
                 if (colRes.data) setCollectorsList(colRes.data as CollectorOption[]);
+                if (setsRes.data) setSetsList(setsRes.data as RegistrySetRecord[]);
 
                 let currentCategory = "";
                 if (subRes.data) {
@@ -134,7 +148,9 @@ export default function EditSubmissionPage() {
                     setOrderNo(sub.order_no || "");
                     setCollectorName(sub.collector_name || "");
                     setOrderDate(
-                        sub.created_at ? sub.created_at.split("T")[0] : new Date().toISOString().split("T")[0]
+                        sub.created_at
+                            ? sub.created_at.split("T")[0]
+                            : new Date().toISOString().split("T")[0]
                     );
                     setPhoneNumber(sub.phone_number || "");
                     setAddress(sub.address || "");
@@ -147,7 +163,11 @@ export default function EditSubmissionPage() {
 
                     currentCategory = sub.category_name || cats[0]?.name || "";
                     const savedProd = allProds.find((p) => String(p.id) === String(sub.product_id));
-                    const matchedCat = findMatchingCategory(cats, currentCategory, savedProd?.category_name);
+                    const matchedCat = findMatchingCategory(
+                        cats,
+                        currentCategory,
+                        savedProd?.category_name
+                    );
                     if (matchedCat) {
                         currentCategory = matchedCat.name;
                     }
@@ -160,7 +180,10 @@ export default function EditSubmissionPage() {
                     if (savedRepayment > 0) {
                         setManualRepaymentInput(savedRepayment);
                     } else if (sub.payment_status === "PAID") {
-                        const remainingBeforeExtra = Math.max(0, (Number(sub.total_price) || 0) - savedDp);
+                        const remainingBeforeExtra = Math.max(
+                            0,
+                            (Number(sub.total_price) || 0) - savedDp
+                        );
                         setManualRepaymentInput(remainingBeforeExtra);
                     } else {
                         setManualRepaymentInput("");
@@ -179,7 +202,7 @@ export default function EditSubmissionPage() {
                         cert_number: c.cert_number,
                         card_name: c.card_name || "",
                         set_name: c.set_name || "",
-                        card_number: c.card_number || "",
+                        card_number: c.card_number === "-" ? "" : c.card_number || "",
                         language: c.language || "Japanese",
                         tcg_type: c.tcg_type || defaultSubType,
                         sub_centering: Number(c.sub_centering) || 0,
@@ -236,13 +259,12 @@ export default function EditSubmissionPage() {
                 setProductUnitPrice(match.price);
                 if (!selectedCategory) {
                     const matchedCat = findMatchingCategory(categories, match.category_name);
-                    setSelectedCategory(matchedCat ? matchedCat.name : (match.category_name || ""));
+                    setSelectedCategory(matchedCat ? matchedCat.name : match.category_name || "");
                 }
             }
         }
     }, [allProducts, savedProductId, selectedCategory, categories]);
 
-    // Handler saat Kategori Layanan diubah -> Reset produk & sesuaikan opsi tcg_type item dari sub_types kategori terpilih
     const handleCategoryChange = (newCategory: string) => {
         const nextCatObj = findMatchingCategory(categories, newCategory);
         const resolvedCategoryName = nextCatObj ? nextCatObj.name : newCategory;
@@ -287,7 +309,11 @@ export default function EditSubmissionPage() {
         if (prod) {
             setProductUnitPrice(prod.price);
             if (prod.category_name) {
-                const matchedCat = findMatchingCategory(categories, prod.category_name, prod.category_id);
+                const matchedCat = findMatchingCategory(
+                    categories,
+                    prod.category_name,
+                    prod.category_id
+                );
                 if (matchedCat && matchedCat.name !== selectedCategory) {
                     handleCategoryChange(matchedCat.name);
                 }
@@ -299,7 +325,10 @@ export default function EditSubmissionPage() {
 
     const totalCardsCount = cards.length;
     const baseSubtotal = productUnitPrice * totalCardsCount;
-    const grandTotal = Math.max(0, baseSubtotal + Number(shippingCost) - Number(discountAmount));
+    const grandTotal = Math.max(
+        0,
+        baseSubtotal + Number(shippingCost) - Number(discountAmount)
+    );
     const autoRemainingPayment = Math.max(0, grandTotal - Number(dpAmount));
 
     const finalRemainingPayment = useMemo(() => {
@@ -321,6 +350,7 @@ export default function EditSubmissionPage() {
 
     const handleAddCardRow = () => {
         const defaultCollectorId = cards[0]?.collector_id || "";
+        const defaultSetName = cards[0]?.set_name || "";
         const defaultSubType = dynamicSubTypeOptions[0] || "OTHER";
         setCards([
             ...cards,
@@ -329,7 +359,7 @@ export default function EditSubmissionPage() {
                 collector_id: defaultCollectorId,
                 points: 0,
                 card_name: "",
-                set_name: "",
+                set_name: defaultSetName,
                 card_number: "",
                 language: "Japanese",
                 tcg_type: defaultSubType,
@@ -395,7 +425,11 @@ export default function EditSubmissionPage() {
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (cards.some((c) => !c.card_name.trim() || !c.set_name.trim())) {
-            Swal.fire("Lengkapi Data Item", "Mohon isi Nama Item & Nama Set/Seri untuk semua item.", "warning");
+            Swal.fire(
+                "Lengkapi Data Item",
+                "Mohon isi Nama Item & Nama Set/Seri untuk semua item.",
+                "warning"
+            );
             return;
         }
 
@@ -403,7 +437,6 @@ export default function EditSubmissionPage() {
         const repaymentVal = manualRepaymentInput !== "" ? Number(manualRepaymentInput) : 0;
 
         try {
-            // 1. Update Tabel Submissions
             const { error: subErr } = await supabase
                 .from("submissions")
                 .update({
@@ -428,6 +461,7 @@ export default function EditSubmissionPage() {
                 .eq("id", subId);
 
             if (subErr) throw subErr;
+
             await syncSubmissionToCashFlow({
                 orderNo,
                 collectorName,
@@ -437,16 +471,16 @@ export default function EditSubmissionPage() {
                 date: orderDate || new Date().toISOString().split("T")[0],
             });
 
-            // 2. Update / Insert Item + collector_id + points ke Tabel card_registry
             for (const c of cards) {
                 const cardRecord = {
                     submission_id: subId,
                     collector_id: c.collector_id || null,
                     points: Number(c.points) || 0,
-                    cert_number: c.cert_number || `ICS-TR-${Math.floor(100000 + Math.random() * 900000)}`,
-                    card_name: c.card_name,
-                    set_name: c.set_name,
-                    card_number: c.card_number || "-",
+                    cert_number:
+                        c.cert_number || `ICS-TR-${Math.floor(100000 + Math.random() * 900000)}`,
+                    card_name: c.card_name.trim(),
+                    set_name: c.set_name.trim(),
+                    card_number: c.card_number?.trim() || "-",
                     language: c.language || "Japanese",
                     tcg_type: c.tcg_type || dynamicSubTypeOptions[0] || "OTHER",
                     sub_centering: Number(c.sub_centering) || 0.0,
@@ -455,10 +489,10 @@ export default function EditSubmissionPage() {
                     sub_surface: Number(c.sub_surface) || 0.0,
                     final_grade: Number(c.final_grade) || 0.0,
                     grade_label: c.grade_label || "Pending Assessment",
-                    grader_notes: c.grader_notes || null,
-                    front_image_url: c.front_image_url || "-",
-                    back_image_url: c.back_image_url || "-",
-                    nfc_uid: c.nfc_uid || null,
+                    grader_notes: c.grader_notes?.trim() || null,
+                    front_image_url: c.front_image_url?.trim() || "-",
+                    back_image_url: c.back_image_url?.trim() || "-",
+                    nfc_uid: c.nfc_uid?.trim() || null,
                     is_encapsulated: true,
                     is_frozen: false,
                 };
@@ -477,10 +511,10 @@ export default function EditSubmissionPage() {
 
             Swal.fire(
                 "Perubahan Berhasil Disimpan!",
-                "Data submisi, poin, dan relasi kolektor telah diperbarui.",
+                "Data submisi, hasil grading, poin, dan relasi kolektor telah diperbarui.",
                 "success"
             );
-            router.push("/admin/submissions");
+            router.push(`/admin/submissions/${subId}`);
         } catch (err: any) {
             Swal.fire("Gagal Menyimpan!", err.message || "Terjadi kesalahan database.", "error");
         } finally {
@@ -497,17 +531,17 @@ export default function EditSubmissionPage() {
             {/* Top Header */}
             <div className="flex items-center gap-3">
                 <Link
-                    href="/admin/submissions"
+                    href={`/admin/submissions/${subId}`}
                     className="p-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors"
                 >
                     <ArrowLeft className="w-4 h-4" />
                 </Link>
                 <div>
                     <h1 className="text-xl font-bold text-gray-900 dark:text-white">
-                        Edit Pesanan {orderNo ? `(${orderNo})` : ""}
+                        Edit Pesanan &amp; Grading {orderNo ? `(${orderNo})` : ""}
                     </h1>
                     <p className="text-gray-500 dark:text-gray-400 mt-0.5">
-                        Perbarui informasi pemesanan, pembayaran, poin, dan akun kolektor pemilik item.
+                        Perbarui informasi pemesanan, pembayaran, hasil 4 sub-grades, foto, NFC, poin, dan set/kolektor.
                     </p>
                 </div>
             </div>
@@ -631,9 +665,10 @@ export default function EditSubmissionPage() {
                                 onChange={(e) => handleCategoryChange(e.target.value)}
                                 className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white font-bold cursor-pointer focus:outline-none focus:border-brand-500"
                             >
-                                {!categories.some((c) => c.name.toLowerCase() === selectedCategory.toLowerCase()) && selectedCategory && (
-                                    <option value={selectedCategory}>{selectedCategory}</option>
-                                )}
+                                {!categories.some(
+                                    (c) => c.name.toLowerCase() === selectedCategory.toLowerCase()
+                                ) &&
+                                    selectedCategory && <option value={selectedCategory}>{selectedCategory}</option>}
                                 {categories.map((c) => (
                                     <option key={c.id} value={c.name}>
                                         {c.name}
@@ -750,7 +785,9 @@ export default function EditSubmissionPage() {
                                 min="0"
                                 value={manualRepaymentInput}
                                 onChange={(e) =>
-                                    setManualRepaymentInput(e.target.value === "" ? "" : parseFloat(e.target.value) || 0)
+                                    setManualRepaymentInput(
+                                        e.target.value === "" ? "" : parseFloat(e.target.value) || 0
+                                    )
                                 }
                                 placeholder={`Tagihan Sisa: Rp ${autoRemainingPayment.toLocaleString("id-ID")}`}
                                 className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 font-bold text-gray-900 dark:text-white focus:outline-none focus:border-brand-500"
@@ -768,7 +805,9 @@ export default function EditSubmissionPage() {
 
                         <div className="text-right">
                             {finalRemainingPayment === 0 && grandTotal > 0 ? (
-                                <span className="text-emerald-600 dark:text-emerald-400 font-black text-sm">LUNAS</span>
+                                <span className="text-emerald-600 dark:text-emerald-400 font-black text-sm">
+                                    LUNAS
+                                </span>
                             ) : (
                                 <span className="text-rose-600 dark:text-rose-400 font-black text-sm">
                                     Sisa: Rp {finalRemainingPayment.toLocaleString("id-ID")} (BELUM LUNAS)
@@ -802,7 +841,6 @@ export default function EditSubmissionPage() {
                                 key={card.tempId}
                                 className="p-5 rounded-2xl border border-purple-200 dark:border-purple-900/40 bg-purple-50/20 dark:bg-gray-800/40 space-y-4"
                             >
-                                {/* Header Item & Status Result */}
                                 <div className="flex items-center justify-between border-b border-purple-100 dark:border-gray-700 pb-3">
                                     <div className="flex items-center gap-2">
                                         <span className="font-bold text-gray-900 dark:text-white text-sm">
@@ -851,7 +889,11 @@ export default function EditSubmissionPage() {
                                             min="0"
                                             value={card.points}
                                             onChange={(e) =>
-                                                handleCardChange(card.tempId, "points", parseInt(e.target.value) || 0)
+                                                handleCardChange(
+                                                    card.tempId,
+                                                    "points",
+                                                    parseInt(e.target.value, 10) || 0
+                                                )
                                             }
                                             placeholder="0"
                                             className="w-full px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-700 bg-white dark:bg-gray-800 text-amber-700 dark:text-amber-300 font-black focus:outline-none focus:border-amber-500"
@@ -870,7 +912,7 @@ export default function EditSubmissionPage() {
                                             required
                                             value={card.card_name}
                                             onChange={(e) => handleCardChange(card.tempId, "card_name", e.target.value)}
-                                            placeholder="e.g. Charizard 1st Edition / Funko Luffy"
+                                            placeholder="e.g. Charizard 1st Edition"
                                             className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white font-bold focus:outline-none focus:border-brand-500"
                                         />
                                     </div>
@@ -879,13 +921,15 @@ export default function EditSubmissionPage() {
                                         <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
                                             Nama Set / Seri *
                                         </label>
-                                        <input
-                                            type="text"
-                                            required
+                                        <SetSelectDropdown
+                                            sets={setsList}
+                                            categories={categories}
+                                            defaultCategoryName={selectedCategory}
+                                            defaultSubType={card.tcg_type}
+                                            defaultLanguage={card.language}
                                             value={card.set_name}
-                                            onChange={(e) => handleCardChange(card.tempId, "set_name", e.target.value)}
-                                            placeholder="e.g. Base Set (1999) / One Piece Line"
-                                            className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white font-medium focus:outline-none focus:border-brand-500"
+                                            onChange={(setName) => handleCardChange(card.tempId, "set_name", setName)}
+                                            onSetCreated={(newSet) => setSetsList((prev) => [newSet, ...prev])}
                                         />
                                     </div>
 
@@ -922,7 +966,6 @@ export default function EditSubmissionPage() {
                                         </select>
                                     </div>
 
-                                    {/* Dropdown Dinamis dari kolom sub_types di product_categories */}
                                     <div>
                                         <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
                                             Tipe / Sub-Kategori ({activeCategoryObj?.name || selectedCategory || "Item"})
@@ -932,11 +975,14 @@ export default function EditSubmissionPage() {
                                             onChange={(e) => handleCardChange(card.tempId, "tcg_type", e.target.value)}
                                             className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white font-medium cursor-pointer focus:outline-none focus:border-brand-500"
                                         >
-                                            {card.tcg_type && !dynamicSubTypeOptions.some((opt) => opt.toLowerCase() === card.tcg_type.toLowerCase()) && (
-                                                <option value={card.tcg_type}>
-                                                    {card.tcg_type.replace(/_/g, " ")} (Tersimpan)
-                                                </option>
-                                            )}
+                                            {card.tcg_type &&
+                                                !dynamicSubTypeOptions.some(
+                                                    (opt) => opt.toLowerCase() === card.tcg_type.toLowerCase()
+                                                ) && (
+                                                    <option value={card.tcg_type}>
+                                                        {card.tcg_type.replace(/_/g, " ")} (Tersimpan)
+                                                    </option>
+                                                )}
                                             {dynamicSubTypeOptions.map((subCode) => (
                                                 <option key={subCode} value={subCode}>
                                                     {subCode.replace(/_/g, " ")}
@@ -946,7 +992,7 @@ export default function EditSubmissionPage() {
                                     </div>
                                 </div>
 
-                                {/* Input 4 Sub-Grades (Skala 1 - 10) */}
+                                {/* Input 4 Sub-Grades */}
                                 <div className="pt-2 border-t border-purple-100 dark:border-gray-700">
                                     <label className="block font-bold text-purple-900 dark:text-purple-300 mb-2 flex items-center gap-1.5">
                                         <Award className="w-4 h-4 text-purple-600 dark:text-purple-400" />
@@ -965,7 +1011,11 @@ export default function EditSubmissionPage() {
                                                 max="10"
                                                 value={card.sub_centering}
                                                 onChange={(e) =>
-                                                    handleCardChange(card.tempId, "sub_centering", parseFloat(e.target.value) || 0)
+                                                    handleCardChange(
+                                                        card.tempId,
+                                                        "sub_centering",
+                                                        parseFloat(e.target.value) || 0
+                                                    )
                                                 }
                                                 className="w-full px-3 py-2 rounded-xl border border-purple-200 dark:border-purple-800 bg-white dark:bg-gray-800 font-black text-center text-sm text-purple-900 dark:text-purple-300 focus:outline-none focus:border-purple-500"
                                             />
@@ -982,7 +1032,11 @@ export default function EditSubmissionPage() {
                                                 max="10"
                                                 value={card.sub_corners}
                                                 onChange={(e) =>
-                                                    handleCardChange(card.tempId, "sub_corners", parseFloat(e.target.value) || 0)
+                                                    handleCardChange(
+                                                        card.tempId,
+                                                        "sub_corners",
+                                                        parseFloat(e.target.value) || 0
+                                                    )
                                                 }
                                                 className="w-full px-3 py-2 rounded-xl border border-purple-200 dark:border-purple-800 bg-white dark:bg-gray-800 font-black text-center text-sm text-purple-900 dark:text-purple-300 focus:outline-none focus:border-purple-500"
                                             />
@@ -999,7 +1053,11 @@ export default function EditSubmissionPage() {
                                                 max="10"
                                                 value={card.sub_edges}
                                                 onChange={(e) =>
-                                                    handleCardChange(card.tempId, "sub_edges", parseFloat(e.target.value) || 0)
+                                                    handleCardChange(
+                                                        card.tempId,
+                                                        "sub_edges",
+                                                        parseFloat(e.target.value) || 0
+                                                    )
                                                 }
                                                 className="w-full px-3 py-2 rounded-xl border border-purple-200 dark:border-purple-800 bg-white dark:bg-gray-800 font-black text-center text-sm text-purple-900 dark:text-purple-300 focus:outline-none focus:border-purple-500"
                                             />
@@ -1016,7 +1074,11 @@ export default function EditSubmissionPage() {
                                                 max="10"
                                                 value={card.sub_surface}
                                                 onChange={(e) =>
-                                                    handleCardChange(card.tempId, "sub_surface", parseFloat(e.target.value) || 0)
+                                                    handleCardChange(
+                                                        card.tempId,
+                                                        "sub_surface",
+                                                        parseFloat(e.target.value) || 0
+                                                    )
                                                 }
                                                 className="w-full px-3 py-2 rounded-xl border border-purple-200 dark:border-purple-800 bg-white dark:bg-gray-800 font-black text-center text-sm text-purple-900 dark:text-purple-300 focus:outline-none focus:border-purple-500"
                                             />
@@ -1033,7 +1095,9 @@ export default function EditSubmissionPage() {
                                         <input
                                             type="text"
                                             value={card.front_image_url}
-                                            onChange={(e) => handleCardChange(card.tempId, "front_image_url", e.target.value)}
+                                            onChange={(e) =>
+                                                handleCardChange(card.tempId, "front_image_url", e.target.value)
+                                            }
                                             placeholder="https://..."
                                             className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white font-mono text-[11px] focus:outline-none focus:border-brand-500"
                                         />
@@ -1046,7 +1110,9 @@ export default function EditSubmissionPage() {
                                         <input
                                             type="text"
                                             value={card.back_image_url}
-                                            onChange={(e) => handleCardChange(card.tempId, "back_image_url", e.target.value)}
+                                            onChange={(e) =>
+                                                handleCardChange(card.tempId, "back_image_url", e.target.value)
+                                            }
                                             placeholder="https://..."
                                             className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white font-mono text-[11px] focus:outline-none focus:border-brand-500"
                                         />
@@ -1087,7 +1153,7 @@ export default function EditSubmissionPage() {
                 {/* Action Buttons Footer */}
                 <div className="flex items-center justify-end gap-3">
                     <Link
-                        href="/admin/submissions"
+                        href={`/admin/submissions/${subId}`}
                         className="px-5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 font-bold hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer transition-colors"
                     >
                         Batal
