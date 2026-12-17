@@ -25,6 +25,8 @@ import {
     ShieldAlert,
     ExternalLink,
     Calendar,
+    Lock,
+    Layers,
 } from "lucide-react";
 
 interface CardRegistryItem {
@@ -37,6 +39,8 @@ interface CardRegistryItem {
     card_number: string | null;
     language: string | null;
     tcg_type: string | null;
+    category: string | null;
+    estimated_value: number | null;
     final_grade: number;
     grade_label: string;
     sub_centering: number;
@@ -139,6 +143,11 @@ export default function CardRegistryAdminPage() {
                     const linkedSub = row.submission_id ? subMap.get(row.submission_id) : undefined;
                     return {
                         ...row,
+                        category: row.category || linkedSub?.category_name || "Card / TCG",
+                        estimated_value:
+                            row.estimated_value !== null && row.estimated_value !== undefined
+                                ? Number(row.estimated_value)
+                                : null,
                         final_grade: Number(row.final_grade) || 0,
                         sub_centering: Number(row.sub_centering) || 0,
                         sub_corners: Number(row.sub_corners) || 0,
@@ -210,6 +219,26 @@ export default function CardRegistryAdminPage() {
         }
     };
 
+    // Hitung peta ICS Population (per grade & total item) dari data non-frozen
+    const populationMaps = useMemo(() => {
+        const sameGradeMap = new Map<string, number>();
+        const totalItemMap = new Map<string, number>();
+
+        cards.forEach((c) => {
+            if (c.is_frozen) return;
+            const catKey = (c.category || c.tcg_type || "Card / TCG").trim().toLowerCase();
+            const setKey = (c.set_name || "").trim().toLowerCase();
+            const nameKey = (c.card_name || "").trim().toLowerCase();
+            const itemKey = `${catKey}|${setKey}|${nameKey}`;
+            const gradeKey = `${itemKey}|${Number(c.final_grade).toFixed(1)}`;
+
+            totalItemMap.set(itemKey, (totalItemMap.get(itemKey) || 0) + 1);
+            sameGradeMap.set(gradeKey, (sameGradeMap.get(gradeKey) || 0) + 1);
+        });
+
+        return { sameGradeMap, totalItemMap };
+    }, [cards]);
+
     const filterSubTypeOptions = useMemo(() => {
         if (!categoryFilter) {
             const allSubs = new Set<string>();
@@ -231,6 +260,7 @@ export default function CardRegistryAdminPage() {
                     (item.cert_number || "").toLowerCase().includes(q) ||
                     (item.card_name || "").toLowerCase().includes(q) ||
                     (item.set_name || "").toLowerCase().includes(q) ||
+                    (item.category || "").toLowerCase().includes(q) ||
                     (item.nfc_uid || "").toLowerCase().includes(q) ||
                     (item.order_no || "").toLowerCase().includes(q) ||
                     (item.collector_display || "").toLowerCase().includes(q);
@@ -240,6 +270,7 @@ export default function CardRegistryAdminPage() {
             if (categoryFilter) {
                 const targetCat = findMatchingCategory(categories, categoryFilter);
                 const targetNameLower = categoryFilter.trim().toLowerCase();
+                const itemCatLower = (item.category || "").trim().toLowerCase();
                 const subCatLower = (item.submission_category || "").trim().toLowerCase();
                 const itemSubTypeUpper = (item.tcg_type || "").trim().toUpperCase();
                 const allowedSubTypes = getCategorySubTypes(targetCat).map((st) =>
@@ -247,6 +278,7 @@ export default function CardRegistryAdminPage() {
                 );
 
                 const isCategoryMatch =
+                    itemCatLower === targetNameLower ||
                     subCatLower === targetNameLower ||
                     allowedSubTypes.includes(itemSubTypeUpper);
 
@@ -309,7 +341,6 @@ export default function CardRegistryAdminPage() {
 
     return (
         <div className="space-y-6 text-xs">
-            {/* 1. Header */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
                     <h1 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
@@ -317,7 +348,7 @@ export default function CardRegistryAdminPage() {
                         Manajemen Card Registry &amp; Sertifikat
                     </h1>
                     <p className="text-gray-500 dark:text-gray-400 mt-0.5">
-                        Kelola dan perbarui nilai sub-grade, foto forensik, NFC UID, poin, set, serta kolektor pemilik secara satuan.
+                        Kelola dan perbarui nilai sub-grade, foto forensik, NFC UID, poin, kategori, populasi, set, serta kolektor pemilik secara satuan.
                     </p>
                 </div>
 
@@ -330,7 +361,6 @@ export default function CardRegistryAdminPage() {
                 </Link>
             </div>
 
-            {/* 2. Summary Metrics */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 shadow-xs">
                     <span className="text-[11px] font-semibold text-gray-500 block">
@@ -369,7 +399,6 @@ export default function CardRegistryAdminPage() {
                 </div>
             </div>
 
-            {/* 3. Filter & Table */}
             <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs dark:border-gray-800 dark:bg-gray-900 space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                     <div className="sm:col-span-2 relative">
@@ -378,7 +407,7 @@ export default function CardRegistryAdminPage() {
                             type="text"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Cari cert_number (ICS-TR-...), kartu, set, NFC..."
+                            placeholder="Cari cert_number (ICS-TR-...), kartu, kategori, set, NFC..."
                             className="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:border-brand-500"
                         />
                     </div>
@@ -456,7 +485,7 @@ export default function CardRegistryAdminPage() {
                 </div>
 
                 <div className="overflow-x-auto pb-2">
-                    <table className="w-full min-w-[1150px] text-left">
+                    <table className="w-full min-w-[1250px] text-left">
                         <thead className="bg-gray-50 text-gray-500 dark:bg-gray-800/60 dark:text-gray-400 font-semibold border-b border-gray-200 dark:border-gray-800">
                             <tr>
                                 <th className="py-3 px-3">Cert Number &amp; Order</th>
@@ -464,6 +493,7 @@ export default function CardRegistryAdminPage() {
                                 <th className="py-3 px-3">Kategori / Tipe</th>
                                 <th className="py-3 px-3">Kolektor Pemilik</th>
                                 <th className="py-3 px-3 text-center">Grade &amp; Sub-Grades</th>
+                                <th className="py-3 px-3 text-center">Pop &amp; Estimate</th>
                                 <th className="py-3 px-3 text-center">Poin &amp; NFC</th>
                                 <th className="py-3 px-3 text-center">Tanggal</th>
                                 <th className="py-3 px-3 text-right">Aksi</th>
@@ -472,13 +502,13 @@ export default function CardRegistryAdminPage() {
                         <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
                             {loading ? (
                                 <tr>
-                                    <td colSpan={8} className="py-8 text-center text-gray-400">
+                                    <td colSpan={9} className="py-8 text-center text-gray-400">
                                         Memuat data card_registry...
                                     </td>
                                 </tr>
                             ) : filteredCards.length === 0 ? (
                                 <tr>
-                                    <td colSpan={8} className="py-8 text-center text-gray-400">
+                                    <td colSpan={9} className="py-8 text-center text-gray-400">
                                         Tidak ada kartu ditemukan sesuai kriteria pencarian/filter.
                                     </td>
                                 </tr>
@@ -486,6 +516,14 @@ export default function CardRegistryAdminPage() {
                                 filteredCards.map((item) => {
                                     const thumb = resolvePreviewImage(item.front_image_url);
                                     const isPending = Number(item.final_grade) <= 0;
+
+                                    const catKey = (item.category || item.tcg_type || "Card / TCG").trim().toLowerCase();
+                                    const setKey = (item.set_name || "").trim().toLowerCase();
+                                    const nameKey = (item.card_name || "").trim().toLowerCase();
+                                    const itemKey = `${catKey}|${setKey}|${nameKey}`;
+                                    const gradeKey = `${itemKey}|${Number(item.final_grade).toFixed(1)}`;
+                                    const popSameGrade = populationMaps.sameGradeMap.get(gradeKey) || 0;
+                                    const popTotal = populationMaps.totalItemMap.get(itemKey) || 0;
 
                                     return (
                                         <tr
@@ -534,6 +572,7 @@ export default function CardRegistryAdminPage() {
                                                             <img
                                                                 src={thumb}
                                                                 alt={item.card_name}
+                                                                referrerPolicy="no-referrer"
                                                                 className="w-full h-full object-cover"
                                                                 onError={(e) => {
                                                                     (e.target as HTMLElement).style.display = "none";
@@ -559,7 +598,7 @@ export default function CardRegistryAdminPage() {
 
                                             <td className="py-3.5 px-3 whitespace-nowrap">
                                                 <div className="font-bold text-gray-800 dark:text-gray-200">
-                                                    {item.submission_category || "-"}
+                                                    {item.category || item.submission_category || "Card / TCG"}
                                                 </div>
                                                 <span className="inline-block mt-0.5 px-2 py-0.5 rounded bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 font-mono text-[10px] font-bold">
                                                     {(item.tcg_type || "OTHER").replace(/_/g, " ")}
@@ -589,6 +628,21 @@ export default function CardRegistryAdminPage() {
                                                         </div>
                                                     </div>
                                                 )}
+                                            </td>
+
+                                            <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                                                <div className="inline-flex items-center gap-1 font-bold text-gray-800 dark:text-gray-200">
+                                                    <Layers className="w-3 h-3 text-brand-600" />
+                                                    <span>
+                                                        Pop: {popSameGrade} / {popTotal}
+                                                    </span>
+                                                </div>
+                                                <div className="mt-1">
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
+                                                        <Lock className="w-2.5 h-2.5" />
+                                                        Estimate: Soon
+                                                    </span>
+                                                </div>
                                             </td>
 
                                             <td className="py-3.5 px-3 text-center whitespace-nowrap">

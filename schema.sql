@@ -63,6 +63,7 @@ create table public.collectors (
   constraint collectors_user_id_fkey foreign KEY (user_id) references auth.users (id) on delete set null
 ) TABLESPACE pg_default;
 
+
 create table public.lab_inventory (
   id uuid not null default gen_random_uuid (),
   sku text not null,
@@ -99,6 +100,7 @@ create table public.product_recipes (
   constraint product_recipes_product_id_fkey foreign KEY (product_id) references products (id) on delete CASCADE
 ) TABLESPACE pg_default;
 
+
 create table public.product_recipes (
   id uuid not null default gen_random_uuid (),
   product_id uuid null,
@@ -110,32 +112,58 @@ create table public.product_recipes (
   constraint product_recipes_product_id_fkey foreign KEY (product_id) references products (id) on delete CASCADE
 ) TABLESPACE pg_default;
 
-create table public.profiles (
-  id uuid not null,
-  username text null,
-  full_name text null,
-  whatsapp_no text null,
-  role text null default 'COLLECTOR'::text,
+
+create table public.product_recipes (
+  id uuid not null default gen_random_uuid (),
+  product_id uuid null,
+  inventory_id uuid null,
+  quantity_required integer not null default 1,
   created_at timestamp with time zone null default now(),
-  is_profile_completed boolean null default false,
-  address text null,
-  constraint profiles_pkey primary key (id),
-  constraint profiles_username_key unique (username),
-  constraint profiles_id_fkey foreign KEY (id) references auth.users (id) on delete CASCADE,
-  constraint profiles_role_check check (
-    (
-      role = any (
-        array[
-          'OWNER'::text,
-          'ADMIN'::text,
-          'SENIOR_GRADER'::text,
-          'OPERATOR'::text,
-          'COLLECTOR'::text
-        ]
-      )
-    )
-  )
+  constraint product_recipes_pkey primary key (id),
+  constraint product_recipes_inventory_id_fkey foreign KEY (inventory_id) references lab_inventory (id) on delete CASCADE,
+  constraint product_recipes_product_id_fkey foreign KEY (product_id) references products (id) on delete CASCADE
 ) TABLESPACE pg_default;
+
+create table public.products (
+  id uuid not null default gen_random_uuid (),
+  item_type text not null,
+  name text not null,
+  price numeric not null default 0,
+  is_active boolean null default true,
+  created_at timestamp with time zone null default now(),
+  category_name text null default 'Card / TCG'::text,
+  constraint products_pkey primary key (id)
+) TABLESPACE pg_default;
+
+
+create table public.registry_sets (
+  id uuid not null default gen_random_uuid (),
+  name text not null,
+  slug text not null,
+  category_name text null,
+  sub_type text null default 'OTHER'::text,
+  language text null default 'Japanese'::text,
+  release_year integer null,
+  total_cards_in_set integer not null default 0,
+  banner_image_url text null,
+  description text null,
+  status text not null default 'Active'::text,
+  created_at timestamp with time zone null default now(),
+  updated_at timestamp with time zone null default now(),
+  constraint registry_sets_pkey primary key (id),
+  constraint registry_sets_slug_key unique (slug),
+  constraint registry_sets_status_check check (
+    (
+      status = any (array['Active'::text, 'Inactive'::text])
+    )
+  ),
+  constraint registry_sets_total_cards_check check ((total_cards_in_set >= 0))
+) TABLESPACE pg_default;
+
+create index IF not exists idx_registry_sets_slug on public.registry_sets using btree (slug) TABLESPACE pg_default;
+
+create index IF not exists idx_registry_sets_sub_type on public.registry_sets using btree (sub_type) TABLESPACE pg_default;
+
 
 
 create table public.stock_mutations (
@@ -151,6 +179,7 @@ create table public.stock_mutations (
   constraint stock_mutations_pkey primary key (id),
   constraint stock_mutations_item_id_fkey foreign KEY (item_id) references lab_inventory (id) on delete CASCADE
 ) TABLESPACE pg_default;
+
 
 
 create table public.submissions (

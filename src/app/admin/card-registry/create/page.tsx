@@ -24,6 +24,7 @@ import {
   Layers,
   Image as ImageIcon,
   ShieldCheck,
+  Lock,
 } from "lucide-react";
 
 interface SubmissionOption {
@@ -210,6 +211,8 @@ export default function CreateCardRegistryPage() {
         set_name: cleanSetName,
         card_number: cardNumber.trim() || "-",
         language: language || "Japanese",
+        category: formCategoryName || "Card / TCG",
+        estimated_value: null,
         tcg_type: tcgType || "OTHER",
         sub_centering: Number(subCentering) || 0,
         sub_corners: Number(subCorners) || 0,
@@ -249,7 +252,6 @@ export default function CreateCardRegistryPage() {
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-12 text-xs">
-      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <Link
@@ -263,7 +265,7 @@ export default function CreateCardRegistryPage() {
               Tambah Kartu / Sertifikat Baru
             </h1>
             <p className="text-gray-500 dark:text-gray-400 mt-0.5">
-              Daftarkan kartu ke Card Registry secara satuan beserta relasi kolektor, set, sub-grade, dan NFC.
+              Daftarkan kartu ke Card Registry secara satuan beserta relasi kolektor, kategori, set, sub-grade, dan NFC.
             </p>
           </div>
         </div>
@@ -279,7 +281,6 @@ export default function CreateCardRegistryPage() {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Bagian 1: Sertifikat, Order & Kolektor Pemilik */}
         <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs dark:border-gray-800 dark:bg-gray-900 space-y-4">
           <h2 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
             <CreditCard className="w-4 h-4 text-brand-600" />
@@ -348,7 +349,6 @@ export default function CreateCardRegistryPage() {
           </div>
         </div>
 
-        {/* Bagian 2: Identitas Kartu & Set */}
         <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs dark:border-gray-800 dark:bg-gray-900 space-y-4">
           <h2 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
             <Layers className="w-4 h-4 text-brand-600" />
@@ -403,7 +403,7 @@ export default function CreateCardRegistryPage() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
-                Kategori Layanan
+                Kategori (category)
               </label>
               <select
                 value={formCategoryName}
@@ -457,9 +457,28 @@ export default function CreateCardRegistryPage() {
               </select>
             </div>
           </div>
+
+          {/* ICS Estimate Dikunci (Coming Soon) */}
+          <div className="pt-2 border-t border-gray-100 dark:border-gray-800">
+            <div className="flex items-center justify-between mb-1">
+              <label className="font-semibold text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 text-amber-500" />
+                ICS Estimate / Estimasi Nilai Pasar (estimated_value)
+              </label>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                COMING SOON • LOCKED
+              </span>
+            </div>
+            <input
+              type="text"
+              disabled
+              readOnly
+              value="Coming Soon (Fitur estimasi nilai pasar masih dikunci)"
+              className="w-full px-3 py-2 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800/60 text-gray-400 dark:text-gray-500 cursor-not-allowed font-medium"
+            />
+          </div>
         </div>
 
-        {/* Bagian 3: Penilaian 4 Sub-Grades */}
         <div className="rounded-2xl border border-purple-200 dark:border-purple-900/50 bg-white dark:bg-gray-900 p-5 shadow-xs space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-purple-900 dark:text-purple-300 flex items-center gap-2">
@@ -534,7 +553,6 @@ export default function CreateCardRegistryPage() {
           </div>
         </div>
 
-        {/* Bagian 4: Foto Forensik, NFC & Status Slab */}
         <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs dark:border-gray-800 dark:bg-gray-900 space-y-4">
           <h2 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
             <ImageIcon className="w-4 h-4 text-brand-600" />
@@ -619,7 +637,6 @@ export default function CreateCardRegistryPage() {
           </div>
         </div>
 
-        {/* Footer Actions */}
         <div className="flex items-center justify-end gap-3">
           <Link
             href="/admin/card-registry"

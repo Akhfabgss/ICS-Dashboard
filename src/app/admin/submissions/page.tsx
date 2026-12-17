@@ -35,13 +35,15 @@ export interface SubmissionRecord {
   discount_amount: number;
   total_price: number;
   payment_status: "UNPAID" | "DP" | "PAID";
-  status: string; // PENDING_RECEIPT, OPTICAL_CHECK, SUB_GRADE, PROCESSING, NFC_INJECTION, COMPLETED, REJECTED
+  status: string;
   courier_service: string;
   assigned_grader_id: string | null;
   created_at: string;
   card_name?: string;
   card_set?: string;
+  category?: string;
   tcg_category?: string;
+  estimated_value?: number | null;
 }
 
 export default function SubmissionsPage() {
@@ -50,7 +52,6 @@ export default function SubmissionsPage() {
   const [staffList, setStaffList] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(false);
 
-  // Search & Filters
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTcg, setSelectedTcg] = useState("");
   const [selectedPaymentStatus, setSelectedPaymentStatus] = useState("");
@@ -58,34 +59,50 @@ export default function SubmissionsPage() {
   const [selectedGraderFilter, setSelectedGraderFilter] = useState("");
   const [dateRange, setDateRange] = useState<[Date | null, Date | null]>([null, null]);
 
-  // Modals Cetak Document
   const [selectedSubForInvoice, setSelectedSubForInvoice] = useState<any | null>(null);
   const [selectedSubForCertReport, setSelectedSubForCertReport] = useState<any | null>(null);
 
   const datePickerRef = useRef<HTMLInputElement | null>(null);
   const fpInstance = useRef<flatpickr.Instance | null>(null);
 
-  // Ambil Data Submisi & Card Registry Pertama per Submisi
   const fetchData = async () => {
     setLoading(true);
     try {
       const [subsRes, staffRes, cardsRes] = await Promise.all([
         supabase.from("submissions").select("*").order("created_at", { ascending: false }),
-        supabase.from("profiles").select("*").in("role", ["SENIOR_GRADER", "OPERATOR", "ADMIN", "OWNER"]),
-        supabase.from("card_registry").select("submission_id, card_name, set_name, tcg_type"),
+        supabase
+          .from("profiles")
+          .select("*")
+          .in("role", ["SENIOR_GRADER", "OPERATOR", "ADMIN", "OWNER"]),
+        supabase
+          .from("card_registry")
+          .select("submission_id, card_name, set_name, category, tcg_type, estimated_value"),
       ]);
 
       if (staffRes.data) setStaffList(staffRes.data as UserProfile[]);
 
       if (subsRes.data) {
-        const cardsMap: Record<string, { card_name: string; set_name: string; tcg_type: string }> = {};
+        const cardsMap: Record<
+          string,
+          {
+            card_name: string;
+            set_name: string;
+            category?: string | null;
+            tcg_type: string;
+            estimated_value?: number | null;
+          }
+        > = {};
+
         if (cardsRes.data) {
           cardsRes.data.forEach((c: any) => {
+            if (!c.submission_id) return;
             if (!cardsMap[c.submission_id]) {
               cardsMap[c.submission_id] = {
                 card_name: c.card_name,
                 set_name: c.set_name,
+                category: c.category,
                 tcg_type: c.tcg_type,
+                estimated_value: c.estimated_value ?? null,
               };
             }
           });
@@ -95,7 +112,9 @@ export default function SubmissionsPage() {
           ...sub,
           card_name: cardsMap[sub.id]?.card_name || sub.card_name || "Kartu Koleksi",
           card_set: cardsMap[sub.id]?.set_name || sub.card_set || "Set Series",
+          category: cardsMap[sub.id]?.category || sub.category_name || "Card / TCG",
           tcg_category: cardsMap[sub.id]?.tcg_type || sub.category_name || "POKEMON",
+          estimated_value: cardsMap[sub.id]?.estimated_value ?? null,
         }));
 
         setSubmissions(formattedSubs);
@@ -111,14 +130,16 @@ export default function SubmissionsPage() {
     fetchData();
   }, []);
 
-  // Filter Staff Grader
   const availableGraders = useMemo(() => {
     return staffList.filter(
-      (s) => s.role === "SENIOR_GRADER" || s.role === "OPERATOR" || s.role === "ADMIN" || s.role === "OWNER"
+      (s) =>
+        s.role === "SENIOR_GRADER" ||
+        s.role === "OPERATOR" ||
+        s.role === "ADMIN" ||
+        s.role === "OWNER"
     );
   }, [staffList]);
 
-  // Init Flatpickr
   useEffect(() => {
     if (datePickerRef.current) {
       fpInstance.current = flatpickr(datePickerRef.current, {
@@ -140,10 +161,11 @@ export default function SubmissionsPage() {
     fpInstance.current?.clear();
   };
 
-  // Direct Update Assigned Grader ke Database
   const handleGraderChange = async (submissionId: string, newGraderId: string) => {
     setSubmissions((prev) =>
-      prev.map((sub) => (sub.id === submissionId ? { ...sub, assigned_grader_id: newGraderId || null } : sub))
+      prev.map((sub) =>
+        sub.id === submissionId ? { ...sub, assigned_grader_id: newGraderId || null } : sub
+      )
     );
 
     try {
@@ -165,13 +187,11 @@ export default function SubmissionsPage() {
     const previousStatus = targetSub.status;
     if (previousStatus === newStatus) return;
 
-    // Optimistic UI update
     setSubmissions((prev) =>
       prev.map((sub) => (sub.id === id ? { ...sub, status: newStatus } : sub))
     );
 
     try {
-      // 1. Update status di tabel submissions
       const { error } = await supabase
         .from("submissions")
         .update({ status: newStatus })
@@ -182,7 +202,6 @@ export default function SubmissionsPage() {
       const isBecomingCompleted = newStatus === "COMPLETED" && previousStatus !== "COMPLETED";
       const isRevertingFromCompleted = previousStatus === "COMPLETED" && newStatus !== "COMPLETED";
 
-      // 2. Proses Mutasi Stok (Potong saat COMPLETED, Kembalikan saat batal COMPLETED)
       if ((isBecomingCompleted || isRevertingFromCompleted) && (targetSub as any).product_id) {
         const { data: recipes } = await supabase
           .from("product_recipes")
@@ -207,15 +226,12 @@ export default function SubmissionsPage() {
             if (!inv) continue;
 
             const qtyDelta = Number(r.quantity_required) * totalCards;
-
-            // Jika COMPLETED -> Kurangi | Jika Batal COMPLETED -> Tambah kembali
             const newStock = isBecomingCompleted
               ? Math.max(0, Number(inv.current_stock) - qtyDelta)
               : Number(inv.current_stock) + qtyDelta;
 
             const newInvStatus = newStock <= Number(inv.min_stock) ? "Menipis" : "Aman";
 
-            // Update stok di lab_inventory
             await supabase
               .from("lab_inventory")
               .update({
@@ -224,7 +240,6 @@ export default function SubmissionsPage() {
               })
               .eq("id", inv.id);
 
-            // Catat riwayat ke stock_mutations
             await supabase.from("stock_mutations").insert({
               item_id: inv.id,
               item_sku: inv.sku,
@@ -243,7 +258,7 @@ export default function SubmissionsPage() {
           if (isBecomingCompleted) {
             Swal.fire({
               title: "Submisi Selesai!",
-              text: `Status diubah menjadi Selesai & Kirim.`,
+              text: "Status diubah menjadi Selesai & Kirim.",
               icon: "success",
               confirmButtonColor: "#6366F1",
             });
@@ -268,15 +283,17 @@ export default function SubmissionsPage() {
         });
       }
     } catch (err: any) {
-      // Rollback UI jika gagal simpan ke DB
       setSubmissions((prev) =>
         prev.map((sub) => (sub.id === id ? { ...sub, status: previousStatus } : sub))
       );
-      Swal.fire("Gagal Menyimpan Status!", err.message || "Gagal mengubah status di database.", "error");
+      Swal.fire(
+        "Gagal Menyimpan Status!",
+        err.message || "Gagal mengubah status di database.",
+        "error"
+      );
     }
   };
 
-  // Delete submission
   const handleDelete = async (id: string, orderNo: string) => {
     const result = await Swal.fire({
       title: "Hapus Submisi?",
@@ -301,7 +318,6 @@ export default function SubmissionsPage() {
     }
   };
 
-  // Filter Logic
   const filteredSubmissions = useMemo(() => {
     return submissions.filter((item) => {
       if (searchQuery.trim()) {
@@ -309,12 +325,17 @@ export default function SubmissionsPage() {
         const matchOrder = item.order_no.toLowerCase().includes(q);
         const matchName = item.collector_name.toLowerCase().includes(q);
         const matchCard = (item.card_name || "").toLowerCase().includes(q);
-        if (!matchOrder && !matchName && !matchCard) return false;
+        const matchCat = (item.category || "").toLowerCase().includes(q);
+        if (!matchOrder && !matchName && !matchCard && !matchCat) return false;
       }
 
       if (selectedTcg && item.tcg_category !== selectedTcg) return false;
       if (selectedPaymentStatus && item.payment_status !== selectedPaymentStatus) return false;
-      if (selectedCourier && !(item.courier_service || "").toLowerCase().includes(selectedCourier.toLowerCase())) return false;
+      if (
+        selectedCourier &&
+        !(item.courier_service || "").toLowerCase().includes(selectedCourier.toLowerCase())
+      )
+        return false;
       if (selectedGraderFilter && item.assigned_grader_id !== selectedGraderFilter) return false;
 
       if (dateRange[0] && dateRange[1]) {
@@ -324,9 +345,16 @@ export default function SubmissionsPage() {
 
       return true;
     });
-  }, [submissions, searchQuery, selectedTcg, selectedPaymentStatus, selectedCourier, selectedGraderFilter, dateRange]);
+  }, [
+    submissions,
+    searchQuery,
+    selectedTcg,
+    selectedPaymentStatus,
+    selectedCourier,
+    selectedGraderFilter,
+    dateRange,
+  ]);
 
-  // Helper Helper Warna Dropdown Status (Sesuai Referensi Gambar UI)
   const getStatusColorClass = (status: string) => {
     switch (status) {
       case "PENDING_RECEIPT":
@@ -350,7 +378,6 @@ export default function SubmissionsPage() {
 
   return (
     <div className="space-y-6 text-xs">
-      {/* 1. Header & Button Tambah Submisi */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
@@ -371,10 +398,8 @@ export default function SubmissionsPage() {
         </Link>
       </div>
 
-      {/* 2. Metrics Cards */}
       <SubmissionMetricsCards submissions={submissions as any} loading={loading} />
 
-      {/* 3. Filter Bar */}
       <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs dark:border-gray-800 dark:bg-gray-900 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="relative sm:col-span-2">
@@ -383,7 +408,7 @@ export default function SubmissionsPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari Order No, Kolektor, atau Nama Kartu..."
+              placeholder="Cari Order No, Kolektor, Kategori, atau Nama Kartu..."
               className="w-full pl-9 pr-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:border-brand-500"
             />
           </div>
@@ -414,7 +439,6 @@ export default function SubmissionsPage() {
           </div>
         </div>
 
-        {/* Filter Baris Kedua */}
         <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3 pt-2 border-t border-gray-100 dark:border-gray-800">
           <div>
             <label className="text-[10px] font-bold text-gray-400 block mb-1">Status Bayar</label>
@@ -440,7 +464,7 @@ export default function SubmissionsPage() {
               <option value="">Semua Kurir</option>
               <option value="JNE">JNE</option>
               <option value="SiCepat">SiCepat</option>
-              <option value="J&T">J&T Express</option>
+              <option value="J&T">J&amp;T Express</option>
               <option value="Paxel">Paxel</option>
               <option value="Drop-off">Drop-off Lab</option>
             </select>
@@ -480,13 +504,14 @@ export default function SubmissionsPage() {
         </div>
       </div>
 
-      {/* 4. Tabel Submisi */}
       <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs dark:border-gray-800 dark:bg-gray-900 space-y-4">
         <div className="flex items-center justify-between">
           <span className="font-bold text-gray-700 dark:text-gray-300">
             Ditemukan {filteredSubmissions.length} Data Submisi
           </span>
-          <span className="text-[11px] text-gray-400">* Status &amp; Staff dapat diubah langsung di tabel</span>
+          <span className="text-[11px] text-gray-400">
+            * Status &amp; Staff dapat diubah langsung di tabel
+          </span>
         </div>
 
         <div className="overflow-x-auto">
@@ -505,50 +530,63 @@ export default function SubmissionsPage() {
             <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-gray-400">Memuat data submisi...</td>
+                  <td colSpan={7} className="py-8 text-center text-gray-400">
+                    Memuat data submisi...
+                  </td>
                 </tr>
               ) : filteredSubmissions.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-gray-400">Tidak ada data submisi ditemukan.</td>
+                  <td colSpan={7} className="py-8 text-center text-gray-400">
+                    Tidak ada data submisi ditemukan.
+                  </td>
                 </tr>
               ) : (
                 filteredSubmissions.map((item) => {
                   return (
-                    <tr key={item.id} className="hover:bg-gray-50/50 dark:hover:bg-gray-800/40 transition-colors">
-                      {/* Order No & Pemesan */}
+                    <tr
+                      key={item.id}
+                      className="hover:bg-gray-50/50 dark:hover:bg-gray-800/40 transition-colors"
+                    >
                       <td className="py-3.5 px-3">
                         <div className="font-black text-gray-900 dark:text-white">{item.order_no}</div>
-                        <div className="font-semibold text-gray-600 dark:text-gray-400">{item.collector_name}</div>
+                        <div className="font-semibold text-gray-600 dark:text-gray-400">
+                          {item.collector_name}
+                        </div>
                       </td>
 
-                      {/* Detail Kartu & Set */}
-                      <td className="py-3.5 px-3 max-w-[220px]">
-                        <div className="font-bold text-gray-900 dark:text-white truncate" title={item.card_name}>
+                      <td className="py-3.5 px-3 max-w-[240px]">
+                        <div
+                          className="font-bold text-gray-900 dark:text-white truncate"
+                          title={item.card_name}
+                        >
                           {item.card_name}
                         </div>
                         <div className="text-[11px] text-brand-600 dark:text-brand-400 font-semibold truncate">
-                          {item.tcg_category} • {item.card_set}
+                          {item.category || "Card / TCG"} • {item.tcg_category} • {item.card_set}
                         </div>
                       </td>
 
-                      {/* Total Biaya & Status Bayar */}
                       <td className="py-3.5 px-3 whitespace-nowrap">
                         <div className="font-bold text-gray-900 dark:text-white">
                           Rp {(item.total_price || 0).toLocaleString("id-ID")}
                         </div>
                         <span
-                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${item.payment_status === "PAID"
-                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400"
-                            : item.payment_status === "DP"
+                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
+                            item.payment_status === "PAID"
+                              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400"
+                              : item.payment_status === "DP"
                               ? "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-400"
                               : "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-400"
-                            }`}
+                          }`}
                         >
-                          {item.payment_status === "PAID" ? "LUNAS" : item.payment_status === "DP" ? "DP" : "UNPAID"}
+                          {item.payment_status === "PAID"
+                            ? "LUNAS"
+                            : item.payment_status === "DP"
+                            ? "DP"
+                            : "UNPAID"}
                         </span>
                       </td>
 
-                      {/* Workflow Status Dropdown dengan Beragam Warna */}
                       <td className="py-3.5 px-3 whitespace-nowrap">
                         <select
                           value={item.status || "PENDING_RECEIPT"}
@@ -564,7 +602,6 @@ export default function SubmissionsPage() {
                         </select>
                       </td>
 
-                      {/* Assigned Grader Dropdown Dinamis dari Database Profiles */}
                       <td className="py-3.5 px-3 whitespace-nowrap">
                         <select
                           value={item.assigned_grader_id || ""}
@@ -580,7 +617,6 @@ export default function SubmissionsPage() {
                         </select>
                       </td>
 
-                      {/* Cetak Document */}
                       <td className="py-3.5 px-3 text-center whitespace-nowrap">
                         <div className="flex items-center justify-center gap-1.5">
                           <button
@@ -600,7 +636,6 @@ export default function SubmissionsPage() {
                         </div>
                       </td>
 
-                      {/* Aksi Navigasi Dedicated Page */}
                       <td className="py-3.5 px-3 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
                           <Link
@@ -635,14 +670,12 @@ export default function SubmissionsPage() {
         </div>
       </div>
 
-      {/* CETAK INVOICE MODAL */}
       <SubmissionInvoiceModal
         submission={selectedSubForInvoice}
         isOpen={!!selectedSubForInvoice}
         onClose={() => setSelectedSubForInvoice(null)}
       />
 
-      {/* CETAK TRIFOLD MODAL */}
       <SubmissionCertReportModal
         submission={selectedSubForCertReport}
         isOpen={!!selectedSubForCertReport}

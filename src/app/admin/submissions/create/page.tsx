@@ -59,11 +59,9 @@ export default function CreateSubmissionPage() {
     const [collectorsList, setCollectorsList] = useState<CollectorOption[]>([]);
     const [setsList, setSetsList] = useState<RegistrySetRecord[]>([]);
 
-    // Master Produk & Kategori dari Database Supabase
     const [categories, setCategories] = useState<ServiceCategory[]>([]);
     const [allProducts, setAllProducts] = useState<MasterProduct[]>([]);
 
-    // 1. Informasi Pemesan
     const [collectorName, setCollectorName] = useState("");
     const [orderDate, setOrderDate] = useState(new Date().toISOString().split("T")[0]);
     const [phoneNumber, setPhoneNumber] = useState("");
@@ -71,12 +69,10 @@ export default function CreateSubmissionPage() {
     const [address, setAddress] = useState("");
     const [courierService, setCourierService] = useState("JNE");
 
-    // 2. Pilihan Produk
     const [selectedCategory, setSelectedCategory] = useState("");
     const [selectedProductId, setSelectedProductId] = useState("");
     const [orderChannel, setOrderChannel] = useState("WhatsApp");
 
-    // 3. Rincian Pembayaran
     const [productUnitPrice, setProductUnitPrice] = useState<number>(0);
     const [shippingCost, setShippingCost] = useState<number>(0);
     const [discountAmount, setDiscountAmount] = useState<number>(0);
@@ -91,7 +87,6 @@ export default function CreateSubmissionPage() {
         return getCategorySubTypes(activeCategoryObj);
     }, [activeCategoryObj]);
 
-    // 4. Data Isian Item (Card Registry List)
     const [cards, setCards] = useState<CardItemInput[]>([
         {
             tempId: `card-${Date.now()}`,
@@ -346,13 +341,14 @@ export default function CreateSubmissionPage() {
         setSaving(true);
         const randomOrderNo = `SUB-${Math.floor(100000 + Math.random() * 900000)}`;
         const repaymentVal = manualRepaymentInput !== "" ? Number(manualRepaymentInput) : 0;
+        const resolvedCategory = activeCategoryObj?.name || selectedCategory || "Card / TCG";
 
         try {
             const { data: subData, error: subErr } = await supabase
                 .from("submissions")
                 .insert({
                     order_no: randomOrderNo,
-                    category_name: activeCategoryObj?.name || selectedCategory,
+                    category_name: resolvedCategory,
                     product_id: selectedProductId || null,
                     collector_name: collectorName,
                     phone_number: phoneNumber,
@@ -396,6 +392,8 @@ export default function CreateSubmissionPage() {
                         set_name: c.set_name.trim(),
                         card_number: c.card_number?.trim() || "-",
                         language: c.language || "Japanese",
+                        category: resolvedCategory,
+                        estimated_value: null,
                         tcg_type: c.tcg_type || dynamicSubTypeOptions[0] || "OTHER",
                         sub_centering: Number(c.sub_centering) || 0.0,
                         sub_corners: Number(c.sub_corners) || 0.0,
@@ -431,7 +429,6 @@ export default function CreateSubmissionPage() {
 
     return (
         <div className="max-w-6xl mx-auto space-y-6 pb-12 text-xs">
-            {/* Top Header */}
             <div className="flex items-center gap-3">
                 <Link
                     href="/admin/submissions"
@@ -448,7 +445,6 @@ export default function CreateSubmissionPage() {
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-6">
-                {/* BAGIAN 1: Informasi Pemesan */}
                 <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs dark:border-gray-800 dark:bg-gray-900 space-y-4">
                     <h2 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
                         <User className="w-4 h-4 text-brand-600" />
@@ -549,7 +545,6 @@ export default function CreateSubmissionPage() {
                     </div>
                 </div>
 
-                {/* BAGIAN 2: Pilihan Produk */}
                 <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs dark:border-gray-800 dark:bg-gray-900 space-y-4">
                     <h2 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
                         <Package className="w-4 h-4 text-brand-600" />
@@ -615,7 +610,6 @@ export default function CreateSubmissionPage() {
                     </div>
                 </div>
 
-                {/* BAGIAN 3: Rincian Pembayaran */}
                 <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs dark:border-gray-800 dark:bg-gray-900 space-y-4">
                     <h2 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
                         <Calculator className="w-4 h-4 text-brand-600" />
@@ -718,7 +712,6 @@ export default function CreateSubmissionPage() {
                     </div>
                 </div>
 
-                {/* BAGIAN 4: Data Isian & Penilaian Item Koleksi (Card Registry) */}
                 <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-xs dark:border-gray-800 dark:bg-gray-900 space-y-4">
                     <div className="flex items-center justify-between">
                         <div>
@@ -773,7 +766,6 @@ export default function CreateSubmissionPage() {
                                     </div>
                                 </div>
 
-                                {/* Pilihan Akun Kolektor & Input Manual Poin */}
                                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                     <div className="sm:col-span-2">
                                         <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
@@ -807,7 +799,6 @@ export default function CreateSubmissionPage() {
                                     </div>
                                 </div>
 
-                                {/* Info Identitas Item */}
                                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                     <div>
                                         <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
@@ -898,7 +889,6 @@ export default function CreateSubmissionPage() {
                                     </div>
                                 </div>
 
-                                {/* Input 4 Sub-Grades (Opsional saat order masuk) */}
                                 <div className="pt-2 border-t border-purple-100 dark:border-gray-700">
                                     <label className="block font-bold text-purple-900 dark:text-purple-300 mb-2 flex items-center gap-1.5">
                                         <Award className="w-4 h-4 text-purple-600 dark:text-purple-400" />
@@ -992,7 +982,6 @@ export default function CreateSubmissionPage() {
                                     </div>
                                 </div>
 
-                                {/* Input Foto Forensik & NFC UID (Opsional saat order masuk) */}
                                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                     <div>
                                         <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
@@ -1038,7 +1027,6 @@ export default function CreateSubmissionPage() {
                                     </div>
                                 </div>
 
-                                {/* Catatan Forensik Grader (Opsional saat order masuk) */}
                                 <div>
                                     <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
                                         Catatan Forensik Grader (Opsional)
@@ -1056,7 +1044,6 @@ export default function CreateSubmissionPage() {
                     </div>
                 </div>
 
-                {/* Action Buttons Footer */}
                 <div className="flex items-center justify-end gap-3">
                     <Link
                         href="/admin/submissions"
